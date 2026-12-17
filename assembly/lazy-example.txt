@@ -1,0 +1,167 @@
+
+Locked chatsArchived217:2617:0312/1/2026AI
+Today
+No — I didn't keep laziness, and you're right, that's the blow-up.
+My merged version was eager:
+ts
+
+mkAnd(childs) -> finishNode() -> copy pos/neg (32 words) + sort + xhash + store children
+
+For sha8 that's 10M nodes × 32-word pos/neg copy = ∼320M i32 copies just in construction, before the solver even starts. V8 died on promises, WASM will die on that copy.
+JS kept it lazy because data: () => sorted and exp: () => exp were thunks — nothing computed until someone called data() / exp(). You need the same in WASM, but with C-structures + C-like pointers, not closures.
+The fix: lazy nodes, pointers, computed-on-demand fields
+Node = one row in a flat Int32Array, not an object. All derived fields start as -1 = unknown.
+javascript
+
+NODE_STRIDE = 12 i32s
+0: op        1: id        2: child0     3: childStart
+4: childCount 5: rank     6: maxW       7: xhash
+8: const     9: negative  10: synthetic 11: flags (bit 0 = pos/neg computed)
+children: Int32Array, flat
+pos/neg:  Int32Array, nodeCount * LEAF_WORDS, computed lazily
+
+Constructor does only this: allocate row, store op + child pointers. No sort, no pos/neg copy, no rank, no xhash. That's O(1) per node.
+ts
+
+// ---------- C-like node table ----------
+const STRIDE: i32 = 12;
+const F_OP: i32 = 0, F_ID: i32 = 1, F_C0: i32 = 2, F_CS: i32 = 3, F_CC: i32 = 4;
+const F_RANK: i32 = 5, F_MAXW: i32 = 6, F_XHASH: i32 = 7, F_CONST: i32 = 8;
+const F_NEG: i32 = 9, F_SYN: i32 = 10, F_FLAGS: i32 = 11;
+const FLAG_POSNEG: i32 = 1;
+
+let nodes = new Int32Array(1 << 20 * STRIDE); // growable, see grow()
+let nodeCount: i32 = 0;
+let children = new Int32Array(1 << 22);
+let childCountTotal: i32 = 0;
+let nodePos = new Int32Array(1 << 20 * 32);
+let nodeNeg = new Int32Array(1 << 20 * 32);
+
+function nodeAt(n: i32, f: i32): i32 { return nodes[n * STRIDE + f]; }
+function setNode(n: i32, f: i32, v: i32): void { nodes[n * STRIDE + f] = v; }
+function growIfNeeded(): void {
+  if ((nodeCount + 1) * STRIDE >= nodes.length) {
+    let nn = new Int32Array(nodes.length * 2);
+    nn.set(nodes); nodes = nn;
+    // same for nodePos/nodeNeg/children — grow x2, no per-node alloc
+  }
+}
+
+// ---------- wasm-aware constructors — O(1), lazy ----------
+export function v_lazy(): i32 {
+  growIfNeeded();
+  ctx.counter++; leafCount++;
+  let n = nodeCount++;
+  setNode(n, F_OP, OP_VAR); setNode(n, F_ID, ctx.counter);
+  setNode(n, F_C0, -1); setNode(n, F_CS, -1); setNode(n, F_CC, 0);
+  setNode(n, F_RANK, 0); setNode(n, F_MAXW, 1); setNode(n, F_XHASH, -1);
+  setNode(n, F_CONST, -1); setNode(n, F_NEG, 0); setNode(n, F_SYN, 0); setNode(n, F_FLAGS, 0);
+  // pos/neg NOT computed here — computed on first getPos(n) call
+  return n;
+}
+
+export function mkAnd_lazy(childs: Array<i32>): i32 {
+  if (ctx.interrupt) throw new Error("interrupted!");
+  growIfNeeded();
+  ctx.counter++;
+  let n = nodeCount++;
+  setNode(n, F_OP, OP_AND); setNode(n, F_ID, ctx.counter);
+  // store children flat, no sort, no pos/neg, no rank
+  setNode(n, F_CS, childCountTotal); setNode(n, F_CC, childs.length);
+  for (let i = 0; i < childs.length; i++) children[childCountTotal++] = childs[i];
+  setNode(n, F_RANK, -1); setNode(n, F_MAXW, -1); setNode(n, F_XHASH, -1);
+  setNode(n, F_CONST, -1); setNode(n, F_NEG, 0); setNode(n, F_SYN, 0); setNode(n, F_FLAGS, 0);
+  return n;
+}
+export function mkOr_lazy(childs: Array<i32>): i32 { /* same, OP_OR */ return 0; }
+export function mkNot_lazy(e: i32): i32 {
+  ctx.counter++;
+  let n = nodeCount++;
+  setNode(n, F_OP, OP_NOT); setNode(n, F_ID, ctx.counter);
+  setNode(n, F_C0, e); setNode(n, F_CS, -1); setNode(n, F_CC, 1);
+  setNode(n, F_RANK, -1); setNode(n, F_MAXW, -1); setNode(n, F_XHASH, -1);
+  setNode(n, F_CONST, -1); setNode(n, F_NEG, 0); setNode(n, F_SYN, 0); setNode(n, F_FLAGS, 0);
+  return n;
+}
+export function mkXor_lazy(a: i32, b: i32): i32 {
+  // JS: or(and(a, not(b)), and(not(a), b)) — but LAZY:
+  // don't call mkNot twice for same arg, reuse pointer. Still creates 5 nodes,
+  // but each is O(1). No pos/neg, no sort.
+  let nb = mkNot_lazy(b);
+  let na = mkNot_lazy(a);
+  return mkOr_lazy([mkAnd_lazy([a, nb]), mkAnd_lazy([na, b])]);
+}
+
+Delayed tree: data() / exp() become pointer reads
+In JS:
+js
+
+data: () => sorted  // thunk, sorted on call
+exp: () => exp      // thunk
+
+In WASM, the thunk is the pointer. You never materialize a JS array:
+ts
+
+// getData(n, out: Array<i32>) — fills out with child pointers, sorted on demand, cached
+// Sorting is lazy too: only if ctx.disableOrder == false AND someone asks for sorted order.
+// First call sorts children in-place in `children` table, sets FLAG_SORTED.
+export function getChild(n: i32, i: i32): i32 {
+  if (nodeAt(n, F_OP) == OP_NOT) return nodeAt(n, F_C0);
+  return children[nodeAt(n, F_CS) + i];
+}
+export function getChildCount(n: i32): i32 { return nodeAt(n, F_CC); }
+
+// getRank(n) — computed on demand, memoized, iterative (no recursion)
+export function getRank(n: i32): i32 {
+  let r = nodeAt(n, F_RANK);
+  if (r >= 0) return r;
+  // iterative post-order stack: push (n, visited)
+  let stack = new Array<i32>(); let seen = new Array<i32>();
+  stack.push(n);
+  while (stack.length > 0) {
+    let cur = stack[stack.length - 1];
+    if (nodeAt(cur, F_RANK) >= 0) { stack.pop(); continue; }
+    if (includes(seen, cur)) {
+      // all children done
+      stack.pop();
+      let mx = 0;
+      for (let i = 0; i < getChildCount(cur); i++) {
+        let cr = getRank(getChild(cur, i)); // now cached, O(1)
+        if (cr > mx) mx = cr;
+      }
+      setNode(cur, F_RANK, mx + 1);
+      continue;
+    }
+    seen.push(cur);
+    for (let i = 0; i < getChildCount(cur); i++) stack.push(getChild(cur, i));
+  }
+  return nodeAt(n, F_RANK);
+}
+
+// getPos / getNeg — same pattern: compute once, cache in nodePos/nodeNeg bitset
+export function ensurePosNeg(n: i32): void {
+  if ((nodeAt(n, F_FLAGS) & FLAG_POSNEG) != 0) return;
+  // iterative post-order, same as getRank, then union children
+  // VAR: setBit(pos, id). NOT: swap. AND/OR: OR of children.
+  // ... (same stack as getRank, then one union pass)
+  setNode(n, F_FLAGS, nodeAt(n, F_FLAGS) | FLAG_POSNEG);
+}
+
+Why this saves you on sha:
+
+    Construction: buildSha8 now just allocates rows + writes 3-4 i32s per node. 10M nodes = ∼40M i32 writes, tight loop, no GC, no Set, no sort.
+    Solver: solveG only calls ensurePosNeg(n) / getRank(n) / getChild(n,i) when it actually visits n. Nodes never visited are never expanded — that's the delayed tree. In your JS, and() called pos/neg eagerly for every node, even dead ones. Here dead nodes stay as 12 i32s.
+    xor / add / Ch / Maj: they still create nodes, but they don't trigger ensurePosNeg — only the solver does, when it needs contradicts() / order().
+
+What to change in the merged file
+
+    Replace finishNode() + eager mkAnd/mkOr/mkNot with mkAnd_lazy/mkOr_lazy/mkNot_lazy above.
+    Replace every nodeRank[n] read with getRank(n), every nodePos[...] read with ensurePosNeg(n) first.
+    Replace nodeChildCount[e] / children[...] with getChildCount(e) / getChild(e,i).
+    Keep compactify() as is — it already walks via getChild, it will trigger getRank lazily, which is correct.
+    sha8 constructor: use mkAnd_lazy etc., and numToArr / addArr should use lazy versions — they already just call mkXor/mkAnd/mkOr, so they become lazy automatically.
+
+Want me to rewrite the merged assembly/index.ts with this lazy table — Int32Array nodes + getRank / ensurePosNeg + lazy mkAnd/mkOr/mkNot — so you can drop it in and buildSha8 no longer blows up on construction?
+17:26
+
+

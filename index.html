@@ -1,0 +1,41 @@
+<!doctype html>
+<html><body>
+<div id="log"></div>
+<button id="run">run sha8 6 bits</button>
+<script type="module">
+  import * as DSL from "./wasm-dsl.js";
+
+  const log = (m, c) => {
+    const d = document.createElement("div");
+    d.textContent = m; if (c) d.style.color = c;
+    document.getElementById("log").appendChild(d);
+  };
+
+  await DSL.initWasm("./build/release.wasm", (msg, color) => log(msg, color));
+
+  document.getElementById("run").onclick = async () => {
+    const ctx = await DSL.acquireCtx();
+    try {
+      // --- 1. build AST in WASM via wrappers ---
+      // Option A: native, one call (fastest, no JS loop)
+      const root = DSL.buildSha8(6);
+      log(`built sha8, nodes = ${DSL.nodeCount()}`);
+
+      // Option B: JS-side AST, same code as your old project, via wrappers:
+      // const msg = DSL.allocateArray(6);
+      // const a = DSL.v(), b = DSL.v();
+      // const root = DSL.and(DSL.or(a, DSL.not(b)), DSL.xor(a, b));
+      // log(`built custom, nodes = ${DSL.nodeCount()}`);
+
+      // --- 2. solve, same signature as before ---
+      const s = await DSL.solve(root);
+      log(`solve -> ${DSL.show(s?.result)} steps=${DSL.getSteps()} ticks=${DSL.getTicks()}`, "cyan");
+
+      // --- 3. all solutions ---
+      // for await (const y of DSL.solveAll(root)) log(`yield ${DSL.show(y.result)}`);
+    } finally {
+      await DSL.releaseCtx(ctx);
+    }
+  };
+</script>
+</body></html>
