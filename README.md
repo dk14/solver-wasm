@@ -9,6 +9,8 @@ so construction + solving are tight loops in AssemblyScript.
 Demo / original JS version: **[dk14/enigma](https://github.com/dk14/enigma)**
 
 > This repo is the WASM engine. The demo / UI / experiments live in `enigma`.
+>
+> Enigma's solver `solveF` will be used as a basis for wasm version, rather than AI-generated code
 
 ---
 
