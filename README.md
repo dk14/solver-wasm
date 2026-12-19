@@ -17,7 +17,7 @@ Demo / original JS version: **[dk14/enigma](https://github.com/dk14/enigma)**
 ## What the demo proves
 
 
-- `expressions` (DAG ids) flatten after `inputBits >= word size` — not EXP in
+- `steps` (DAG ids) flatten after `inputBits >= word size` — not EXP in
   message length `L`. Longer message = same canonical cases, reused via memo.
 - Cost is `~c * nodes(DAG)`, not `~c * 2^L`. Whether `nodes(w)` is cubic in
   word size `w` is tested by sweeping `sha2 / sha4 / sha8 / sha16 / sha32 / sha64 / sha128`.
