@@ -30,4 +30,6 @@ Enigma's single-frame (no-async-no-gen) solver `solveF` will be used as a basis 
 
 > Use cases for wasm-solver: bitcoin mining, static analysis, general problem solving (eg in genetics, or goal-oriented planning), cyber-defense (Explorer Network)
 
+# Goals
 
+This solver, even in worst case, should ALWAYS be faster than brute-force for SHA-256. This is achievable in theory since solver is heavy-poly (not EXP), low-level optimization would allow to achieve in practice and compete with ASICs. And fun to do.
