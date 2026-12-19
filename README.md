@@ -9,8 +9,7 @@ so construction + solving are tight loops in AssemblyScript.
 Demo / original JS version: **[dk14/enigma](https://github.com/dk14/enigma)**
 
 > This repo is the WASM engine. The demo / UI / experiments live in `enigma`.
->
-> Enigma's solver `solveF` will be used as a basis for wasm version, rather than AI-generated code
+
 
 ---
 
@@ -27,17 +26,8 @@ Demo / original JS version: **[dk14/enigma](https://github.com/dk14/enigma)**
 
 That it scales practically, for prod-level solver.
 
-## Architecture
+Enigma's single-frame (no-async-no-gen) solver `solveF` will be used as a basis for wasm version, rather than AI-generated code.
 
-| JS | WASM |
-|---|---|
-| `async function* solveG` + `for await` + `yield` | `Frame` stack + `state: i32` + `solveStep(): 0/1/2` |
-| `accF = flatMap(accF, nextGen)` | Linked list `AccFrame` per `toSolve[i]`, one per level of `solveVariations` |
-| `throw ii` (tree collapsed) | Return code `ACC_EMPTY`, `emptyAt = ii` — odometer shortcut, no exception |
-| `positions[]` odometer | `positions[] / limits[]` on the AND `Frame`, `incrementAtPosition()` |
-| `{...exp, pos, neg, posPath}` objects | Flat `Int32Array` node table, `STRIDE = 12 i32s` per node, C-like pointers |
-| `data: () => sorted` / `exp: () => exp` thunks | **Lazy**: constructors are O(1), `rank / pos/neg / xhash / sort` computed on first `getRank() / ensurePosNeg() / sortChildrenInPlace()`, memoized |
-| `globalCtx.memo = {}` string keys | Hashed memo table `1 << 20` slots, `memoHashFull(exp, pos, neg, k)` |
-| `await tick()` / `progress()` | Host pumps `solveStep()` in chunks. UI = foreign `postMessage(string)` |
+> Use cases for wasm: bitcoin mining, static analysis, general problem solving (eg in genetics, or goal-oriented planning), cyber-defense (Explorer Network)
 
-Node layout (`assembly/index.ts`):
+
