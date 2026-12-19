@@ -2,9 +2,9 @@
 
 WASM port of the `dk14/enigma` solver — same `solveG`, no promises, no generators.
 
-The JS solver dies on V8 at ~10M DAG nodes (promises + generators + `Set`/`Map`
-per node). This version is a flat state machine over a flat node table,
-so construction + solving are tight loops in AssemblyScript.
+The JS solver dies on V8 at ~10M steps (promises + generators + `Set`/`Map`
+per node). This version will be a flat state machine over a flat node table,
+so construction (actual bottleneck) + solving will tied together in AssemblyScript.
 
 Demo / original JS version: **[dk14/enigma](https://github.com/dk14/enigma)**
 
