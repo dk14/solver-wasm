@@ -28,6 +28,6 @@ That it scales practically, for prod-level solver.
 
 Enigma's single-frame (no-async-no-gen) solver `solveF` will be used as a basis for wasm version, rather than AI-generated code.
 
-> Use cases for wasm: bitcoin mining, static analysis, general problem solving (eg in genetics, or goal-oriented planning), cyber-defense (Explorer Network)
+> Use cases for wasm-solver: bitcoin mining, static analysis, general problem solving (eg in genetics, or goal-oriented planning), cyber-defense (Explorer Network)
 
 
