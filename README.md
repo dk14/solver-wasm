@@ -8,7 +8,7 @@ so construction  + solving will be tied together in AssemblyScript.
 
 Demo / original JS version: **[dk14/enigma](https://github.com/dk14/enigma)**
 
-> This repo is the WASM engine. The demo / UI / experiments live in `enigma`.
+> This repo is the WASM engine. The [demo](https://enigma.doomsdayexplorer.online/sat) / UI / experiments live in `enigma`.
 
 
 ---
@@ -32,4 +32,4 @@ Enigma's single-frame (no-async-no-gen) solver `solveF` will be used as a basis 
 
 # Goals
 
-This solver, even in worst case, should ALWAYS be faster than brute-force for SHA-256. This is achievable in theory since solver is heavy-poly (not EXP), low-level optimization would allow to achieve in practice and compete with ASICs. And fun to do.
+This future solver, even in worst case, should ALWAYS be faster than brute-force for SHA-256. This is achievable in theory since solver is heavy-poly (not EXP), low-level optimization would allow to achieve in practice and compete with ASICs. And fun to do.
